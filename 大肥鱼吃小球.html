@@ -55,6 +55,10 @@
   <input id="nameInput" maxlength="12" placeholder="输入你的名字（人类或鱼）"
          style="padding:10px 16px;font-size:16px;border-radius:20px;border:1px solid #4a5aa8;
                 background:#141b3d;color:#e8ecff;text-align:center;outline:none;">
+  <label style="display:block;margin:10px 0 4px;font-size:14px;color:#9fb0e8">
+    <input type="checkbox" id="fishTag" style="width:16px;height:16px;vertical-align:-3px">
+    我是鱼 🐳（排行榜给你贴标签，和人类分开看）
+  </label>
   <button id="startBtn">开始</button>
   <div id="rankBox"></div>
 </div>
@@ -91,15 +95,16 @@
   hud.best.textContent = best;
   var RANK_KEY = "bigfish_ball_rank";
   var playerName = "";
+  var playerTag = "人类";
 
   function loadRank() {
     try { return JSON.parse(localStorage.getItem(RANK_KEY) || "[]"); }
     catch (e) { return []; }
   }
 
-  function saveRankEntry(name, score) {
+  function saveRankEntry(name, score, tag) {
     var rank = loadRank();
-    rank.push({ name: name || "无名鱼", score: score, date: new Date().toLocaleDateString("zh-CN") });
+    rank.push({ name: name || "无名鱼", score: score, tag: tag || "人类", date: new Date().toLocaleDateString("zh-CN") });
     rank.sort(function (a, b) { return b.score - a.score; });
     rank = rank.slice(0, 10);
     try { localStorage.setItem(RANK_KEY, JSON.stringify(rank)); } catch (e) {}
@@ -117,8 +122,11 @@
       var e = rank[i];
       var medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "　" + (i + 1) + ".";
       var mine = e.name === playerName ? " <span style='color:#7dffb2'>（你）</span>" : "";
+      var tagHtml = e.tag === "鱼"
+        ? " <span style='color:#7dffb2;font-size:12px'>🐳鱼</span>"
+        : " <span style='color:#6b7bb0;font-size:12px'>🧑人类</span>";
       html += "<div style='font-size:15px;margin:2px 0'>" + medal + " " +
-              escapeHtml(e.name) + mine + "　<span style='color:#7dffb2'>" + e.score + "</span>" +
+              escapeHtml(e.name) + mine + tagHtml + "　<span style='color:#7dffb2'>" + e.score + "</span>" +
               " <span style='color:#6b7bb0;font-size:12px'>" + e.date + "</span></div>";
     }
     box.innerHTML = html;
@@ -152,6 +160,8 @@
   function startRound() {
     var inp = document.getElementById("nameInput");
     if (inp && inp.value.trim()) playerName = inp.value.trim().slice(0, 12);
+    var ft = document.getElementById("fishTag");
+    playerTag = ft && ft.checked ? "鱼" : "人类";
     state = {
       score: 0, combo: 0, miss: 0,
       timeLeft: ROUND_SEC,
@@ -184,7 +194,7 @@
       localStorage.setItem(BEST_KEY, String(best));
     }
     hud.best.textContent = best;
-    saveRankEntry(playerName, state.score);
+    saveRankEntry(playerName, state.score, playerTag);
     overlay.innerHTML =
       "<h1>收摊 🐳</h1>" +
       "<div class='final'>本局得分 " + state.score + "</div>" +
