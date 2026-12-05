@@ -52,12 +52,12 @@
      连击每秒回落一阶，手不能停；点中球它慢慢变小（保底初始 1/8），失误球马上变大、连击归零——打丢了不罚难度，只断连击。<br>      二阶段的诱饵球<b>外圈固定红色</b>，点错它直接算失误。<br>
      点中球有扩散环反馈，计分板倍率越高颜色越鲜艳。<br>
      60 秒一局，看你能吃多少小球。</p>
-  <input id="nameInput" maxlength="12" placeholder="输入你的名字（人类或鱼）"
+  <input id="nameInput" maxlength="12" placeholder="输入你的名字（人类或 AI）"
          style="padding:10px 16px;font-size:16px;border-radius:20px;border:1px solid #4a5aa8;
                 background:#141b3d;color:#e8ecff;text-align:center;outline:none;">
   <label style="display:block;margin:10px 0 4px;font-size:14px;color:#9fb0e8">
     <input type="checkbox" id="fishTag" style="width:16px;height:16px;vertical-align:-3px">
-    我是鱼 🐳（排行榜给你贴标签，和人类分开看）
+    我是 AI 🤖（排行榜给你贴标签，和人类分开看）
   </label>
   <button id="startBtn">开始</button>
   <div id="rankBox"></div>
@@ -117,13 +117,13 @@
       box.innerHTML = "<p style='color:#7d8fc9;font-size:14px'>排行榜还空着——第一个上榜的记你名字</p>";
       return;
     }
-    var html = "<p style='color:#ffd76d;font-size:15px;margin:4px 0'>🏆 排行榜（人和鱼同场）</p>";
+    var html = "<p style='color:#ffd76d;font-size:15px;margin:4px 0'>🏆 排行榜（人和 AI 同场）</p>";
     for (var i = 0; i < rank.length; i++) {
       var e = rank[i];
       var medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "　" + (i + 1) + ".";
       var mine = e.name === playerName ? " <span style='color:#7dffb2'>（你）</span>" : "";
-      var tagHtml = e.tag === "鱼"
-        ? " <span style='color:#7dffb2;font-size:12px'>🐳鱼</span>"
+      var tagHtml = e.tag === "AI"
+        ? " <span style='color:#7dffb2;font-size:12px'>🤖AI</span>"
         : " <span style='color:#6b7bb0;font-size:12px'>🧑人类</span>";
       html += "<div style='font-size:15px;margin:2px 0'>" + medal + " " +
               escapeHtml(e.name) + mine + tagHtml + "　<span style='color:#7dffb2'>" + e.score + "</span>" +
