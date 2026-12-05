@@ -151,7 +151,7 @@
 
   function startRound() {
     var inp = document.getElementById("nameInput");
-    playerName = (inp && inp.value.trim()) ? inp.value.trim().slice(0, 12) : "";
+    if (inp && inp.value.trim()) playerName = inp.value.trim().slice(0, 12);
     state = {
       score: 0, combo: 0, miss: 0,
       timeLeft: ROUND_SEC,
@@ -188,7 +188,7 @@
     overlay.innerHTML =
       "<h1>收摊 🐳</h1>" +
       "<div class='final'>本局得分 " + state.score + "</div>" +
-      "<p>最高分 " + best + " · 失误 " + state.miss + " 次<br>小球落袋，连击 " + state.combo + " 起没断过就赢</p>" +
+      "<p>最高分 " + best + " · 失误 " + state.miss + " 次<br>小球落袋，连击 " + state.combo + " 次</p>" +
       "<input id='nameInput2' maxlength='12' placeholder='再来一局：输入你的名字' " +
       "style='padding:10px 16px;font-size:16px;border-radius:20px;border:1px solid #4a5aa8;" +
       "background:#141b3d;color:#e8ecff;text-align:center;outline:none;'>" +
@@ -302,8 +302,8 @@
       if (age > 0.45) { state.ripples.splice(k, 1); continue; }
       ctx.beginPath();
       ctx.arc(rp.x, rp.y, Math.max(1, rp.r0 + age * 170), 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(125,255,178," + (1 - age / 0.45).toFixed(3) + ")";
-      ctx.lineWidth = 4 * (1 - age / 0.45) + 1;
+      ctx.strokeStyle = "rgba(125,255,178," + ((1 - age / 0.45) * 0.22).toFixed(3) + ")";
+      ctx.lineWidth = 2 * (1 - age / 0.45) + 0.5;
       ctx.stroke();
     }
     for (var m = state.clicks.length - 1; m >= 0; m--) {
