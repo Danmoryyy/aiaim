@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>大肥鱼吃小球</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0b1026; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
+  #game { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  #hud {
+    position: fixed; top: 12px; left: 12px; color: #e8ecff; font-size: 15px;
+    text-shadow: 0 1px 3px #000; pointer-events: none; line-height: 1.7;
+  }
+  #hud .score { font-size: 26px; font-weight: bold; color: #9fd8ff; }
+  #hud .combo { color: #ffd76d; }
+  #hud .best { color: #9db4ff; font-size: 13px; }
+  #board {
+    position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+    color: #fff; font-size: 44px; font-weight: bold; pointer-events: none;
+    text-shadow: 0 2px 8px #000, 0 0 24px #3d7bff; letter-spacing: 1px;
+  }
+  #board small { font-size: 16px; color: #ffd76d; font-weight: normal; }
+  #overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; color: #e8ecff;
+    background: rgba(8, 12, 32, 0.92); text-align: center; gap: 14px;
+  }
+  #overlay h1 { font-size: 30px; margin: 0; letter-spacing: 2px; }
+  #overlay p { margin: 4px 0; font-size: 15px; color: #aab6e8; max-width: 520px; line-height: 1.8; }
+  #overlay button {
+    margin-top: 10px; padding: 12px 34px; font-size: 18px; border: none;
+    border-radius: 24px; background: linear-gradient(135deg, #3d7bff, #7d5bff);
+    color: #fff; cursor: pointer; letter-spacing: 1px;
+  }
+  #overlay button:hover { filter: brightness(1.15); }
+  #overlay .final { font-size: 22px; color: #7dffb2; font-weight: bold; }
+  #overlay .miss { color: #ff8f8f; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div class="score">得分 <span id="score">0</span></div>
+  <div class="combo">连击 <span id="combo">0</span> · 倍率 ×<span id="mult">1</span></div>
+  <div class="best">最高分 <span id="best">0</span> · 剩余 <span id="time">60</span>s</div>
+</div>
+<div id="board"></div>
+<div id="overlay">
+  <h1>大肥鱼吃小球 🐳</h1>
+  <p>一阶段：一个球，连点攒连击。<br>
+     连击到 10 进二阶段：两个球，<b>一个是会移动、隔几秒随机闪现的诱饵球</b>——点错它直接算失误。<br>
+     连击每秒回落一阶，手不能停；点中球它慢慢变小（保底初始 1/8），失误球马上变大、连击归零——打丢了不罚难度，只断连击。<br>      二阶段的诱饵球<b>外圈固定红色</b>，点错它直接算失误。<br>
+     点中球有扩散环反馈，计分板倍率越高颜色越鲜艳。<br>
+     60 秒一局，看你能吃多少小球。</p>
+  <input id="nameInput" maxlength="12" placeholder="输入你的名字（人类或鱼）"
+         style="padding:10px 16px;font-size:16px;border-radius:20px;border:1px solid #4a5aa8;
+                background:#141b3d;color:#e8ecff;text-align:center;outline:none;">
+  <button id="startBtn">开始</button>
+  <div id="rankBox"></div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("game");
+  var ctx = canvas.getContext("2d");
+  var hud = {
+    score: document.getElementById("score"),
+    combo: document.getElementById("combo"),
+    mult: document.getElementById("mult"),
+    best: document.getElementById("best"),
+    time: document.getElementById("time")
+  };
+  var board = document.getElementById("board");
+  var overlay = document.getElementById("overlay");
+  var startBtn = document.getElementById("startBtn");
+
+  var ROUND_SEC = 60;
+  var BASE_R = 36;            // 初始球半径（开局别太大）
+  var MIN_R = BASE_R * 0.125; // 缩球下限：初始的 1/8
+  var BEST_KEY = "bigfish_ball_best";
+
+  var W = 0, H = 0;
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  var best = parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0;
+  hud.best.textContent = best;
+  var RANK_KEY = "bigfish_ball_rank";
+  var playerName = "";
+
+  function loadRank() {
+    try { return JSON.parse(localStorage.getItem(RANK_KEY) || "[]"); }
+    catch (e) { return []; }
+  }
+
+  function saveRankEntry(name, score) {
+    var rank = loadRank();
+    rank.push({ name: name || "无名鱼", score: score, date: new Date().toLocaleDateString("zh-CN") });
+    rank.sort(function (a, b) { return b.score - a.score; });
+    rank = rank.slice(0, 10);
+    try { localStorage.setItem(RANK_KEY, JSON.stringify(rank)); } catch (e) {}
+  }
+
+  function renderRank() {
+    var rank = loadRank();
+    var box = document.getElementById("rankBox");
+    if (!rank.length) {
+      box.innerHTML = "<p style='color:#7d8fc9;font-size:14px'>排行榜还空着——第一个上榜的记你名字</p>";
+      return;
+    }
+    var html = "<p style='color:#ffd76d;font-size:15px;margin:4px 0'>🏆 排行榜（人和鱼同场）</p>";
+    for (var i = 0; i < rank.length; i++) {
+      var e = rank[i];
+      var medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "　" + (i + 1) + ".";
+      var mine = e.name === playerName ? " <span style='color:#7dffb2'>（你）</span>" : "";
+      html += "<div style='font-size:15px;margin:2px 0'>" + medal + " " +
+              escapeHtml(e.name) + mine + "　<span style='color:#7dffb2'>" + e.score + "</span>" +
+              " <span style='color:#6b7bb0;font-size:12px'>" + e.date + "</span></div>";
+    }
+    box.innerHTML = html;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  var state = null; // null = 未开始/结算中
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  function makeBall(combo) {
+    // 连击越高球越小（难度曲线），下限 MIN_R
+    var shrink = Math.max(0.35, 1 - combo * 0.045);
+    var r = BASE_R * shrink * rand(0.85, 1.15);
+    r = Math.max(MIN_R, r);
+    var drift = Math.random() < 0.35; // 三成概率是缓慢漂移球
+    return {
+      r: r,
+      x: rand(r + 10, W - r - 10),
+      y: rand(r + 70, H - r - 10),
+      vx: drift ? rand(-30, 30) : 0,   // 像素/秒（漂移放慢，追得动）
+      vy: drift ? rand(-30, 30) : 0,
+      decoy: false,
+      phase: Math.random() * Math.PI * 2
+    };
+  }
+
+  function startRound() {
+    var inp = document.getElementById("nameInput");
+    playerName = (inp && inp.value.trim()) ? inp.value.trim().slice(0, 12) : "";
+    state = {
+      score: 0, combo: 0, miss: 0,
+      timeLeft: ROUND_SEC,
+      phase: 1,               // 一阶段：单球；连击到 10 进二阶段：双球+诱饵
+      balls: [spawnBall()],
+      lastTs: null, secAcc: 0,
+      ripples: [],
+      clicks: [],
+      over: false
+    };
+    overlay.style.display = "none";
+    requestAnimationFrame(loop);
+  }
+
+  function spawnBall() {
+    var b = makeBall(state ? state.combo : 0);
+    // 二阶段：第二个球就是会慢慢变色、会闪现的诱饵球
+    if (state && state.phase === 2) {
+      b.decoy = true;
+      b.vx = 0; b.vy = 0;
+      b.visible = true; b.flashT = rand(1.2, 2.8);  // 闪现计时
+    }
+    return b;
+  }
+
+  function endRound() {
+    state.over = true;
+    if (state.score > best) {
+      best = state.score;
+      localStorage.setItem(BEST_KEY, String(best));
+    }
+    hud.best.textContent = best;
+    saveRankEntry(playerName, state.score);
+    overlay.innerHTML =
+      "<h1>收摊 🐳</h1>" +
+      "<div class='final'>本局得分 " + state.score + "</div>" +
+      "<p>最高分 " + best + " · 失误 " + state.miss + " 次<br>小球落袋，连击 " + state.combo + " 起没断过就赢</p>" +
+      "<input id='nameInput2' maxlength='12' placeholder='再来一局：输入你的名字' " +
+      "style='padding:10px 16px;font-size:16px;border-radius:20px;border:1px solid #4a5aa8;" +
+      "background:#141b3d;color:#e8ecff;text-align:center;outline:none;'>" +
+      "<button id='againBtn'>再来一局</button>" +
+      "<div id='rankBox'></div>";
+    overlay.style.display = "flex";
+    renderRank();
+    document.getElementById("againBtn").addEventListener("click", function () {
+      var inp2 = document.getElementById("nameInput2");
+      playerName = (inp2 && inp2.value.trim()) ? inp2.value.trim().slice(0, 12) : playerName;
+      startRound();
+    });
+  }
+
+  function loop(ts) {
+    if (!state || state.over) return;
+    if (state.lastTs == null) state.lastTs = ts;
+    var dt = Math.min(0.05, (ts - state.lastTs) / 1000);
+    state.lastTs = ts;
+
+    state.timeLeft -= dt;
+    hud.time.textContent = Math.max(0, Math.ceil(state.timeLeft));
+    if (state.timeLeft <= 0) { endRound(); return; }
+
+    // 连击奖励每秒回落一阶：不停手就掉
+    state.secAcc = (state.secAcc || 0) + dt;
+    if (state.secAcc >= 1) {
+      state.secAcc -= 1;
+      if (state.combo > 0) {
+        state.combo--;
+        hud.combo.textContent = state.combo;
+        hud.mult.textContent = Math.min(10, 1 + Math.floor(state.combo / 3));
+      }
+    }
+
+    // 一阶段 → 二阶段：连击到 10，加一个慢慢变色的诱饵球
+    if (state.phase === 1 && state.combo >= 10) {
+      state.phase = 2;
+      state.balls.push(spawnBall());
+    }
+
+    // 球慢慢回长：失误不再滚成死亡螺旋
+    for (var j = 0; j < state.balls.length; j++) {
+      var rb = state.balls[j];
+      if (!rb.decoy && rb.r < BASE_R) rb.r = Math.min(BASE_R, rb.r + 3 * dt);
+    }
+
+    // 实时计分板：倍率越高颜色越鲜艳
+    var mult = Math.min(10, 1 + Math.floor(state.combo / 3));
+    var boardColor = mult >= 6 ? "#ff5df0" : mult >= 5 ? "#ff5d7d" :
+                     mult >= 4 ? "#ff9d5c" : mult >= 3 ? "#ffd76d" :
+                     mult >= 2 ? "#7dffb2" : "#ffffff";
+    board.style.color = boardColor;
+    board.innerHTML = "<small style='opacity:.8'>失误 " + state.miss + "</small> " + state.score + " <small>×" + mult + "</small>";
+
+    // 球漂移 + 边界反弹；诱饵球随机闪现（真球一直在，诱饵隔几秒闪）
+    for (var i = 0; i < state.balls.length; i++) {
+      var b = state.balls[i];
+      if (b.decoy) {
+        b.flashT -= dt;
+        if (b.flashT <= 0) {
+          b.visible = !b.visible;
+          if (b.visible) {  // 闪现之后往随机方向漂移
+            var ang = Math.random() * Math.PI * 2;
+            var sp = rand(40, 90);
+            b.vx = Math.cos(ang) * sp; b.vy = Math.sin(ang) * sp;
+          } else {
+            b.vx = 0; b.vy = 0;  // 隐掉就停住
+          }
+          b.flashT = b.visible ? rand(1.2, 2.8) : rand(0.6, 1.6);
+        }
+      }
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.x < b.r) { b.x = b.r; b.vx = -b.vx; }
+      if (b.x > W - b.r) { b.x = W - b.r; b.vx = -b.vx; }
+      if (b.y < b.r + 60) { b.y = b.r + 60; b.vy = -b.vy; }
+      if (b.y > H - b.r) { b.y = H - b.r; b.vy = -b.vy; }
+    }
+    // 两球不许撞上：重叠就沿连线推开
+    if (state.balls.length === 2) {
+      var a = state.balls[0], c = state.balls[1];
+      var ddx = c.x - a.x, ddy = c.y - a.y;
+      var dist = Math.sqrt(ddx * ddx + ddy * ddy) || 0.01;
+      var minD = a.r + c.r + 12;
+      if (dist < minD) {
+        var push = (minD - dist) / 2;
+        var nx = ddx / dist, ny = ddy / dist;
+        a.x -= nx * push; a.y -= ny * push;
+        c.x += nx * push; c.y += ny * push;
+        a.x = Math.max(a.r, Math.min(W - a.r, a.x));
+        a.y = Math.max(a.r + 60, Math.min(H - a.r, a.y));
+        c.x = Math.max(c.r, Math.min(W - c.r, c.x));
+        c.y = Math.max(c.r + 60, Math.min(H - c.r, c.y));
+      }
+    }
+
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    // 深海背景
+    ctx.fillStyle = "#0b1026";
+    ctx.fillRect(0, 0, W, H);
+    // 命中反馈：点击扩散环 + 点击残影红点
+    var now = performance.now();
+    for (var k = state.ripples.length - 1; k >= 0; k--) {
+      var rp = state.ripples[k];
+      var age = (now - rp.birth) / 1000;
+      if (age > 0.45) { state.ripples.splice(k, 1); continue; }
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, Math.max(1, rp.r0 + age * 170), 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(125,255,178," + (1 - age / 0.45).toFixed(3) + ")";
+      ctx.lineWidth = 4 * (1 - age / 0.45) + 1;
+      ctx.stroke();
+    }
+    for (var m = state.clicks.length - 1; m >= 0; m--) {
+      var cp = state.clicks[m];
+      var cAge = (now - cp.birth) / 1000;
+      if (cAge > 0.45) { state.clicks.splice(m, 1); continue; }
+      if (cp.miss) {  // 失误：红点变 MISS! 文字
+        ctx.font = "bold " + Math.max(8, Math.round(22 - cAge * 18)) + "px monospace";
+        ctx.fillStyle = "rgba(255,70,70," + (0.95 - cAge * 2.1).toFixed(3) + ")";
+        ctx.textAlign = "center";
+        ctx.fillText("MISS!", cp.x, cp.y - 6 - cAge * 26);
+      } else {  // 点中：红点残影（半径夹住，别让 arc 吃到负数）
+        ctx.beginPath();
+        ctx.arc(cp.x, cp.y, Math.max(0.5, 8 - cAge * 20), 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,60,60," + (0.9 - cAge * 2.8).toFixed(3) + ")";
+        ctx.fill();
+      }
+    }
+    for (var i = 0; i < state.balls.length; i++) {
+      var b = state.balls[i];
+      if (b.decoy && !b.visible) continue;   // 闪现的间隙里它是隐形的
+      var r = b.r;
+      var grad = ctx.createRadialGradient(b.x - r * 0.3, b.y - r * 0.3, r * 0.1, b.x, b.y, r);
+      if (b.decoy) {
+        // 诱饵球：外圈固定红，内部圆球缓慢变色（虹彩节奏）
+        var hue = (now / 25 + b.phase * 360) % 360;
+        grad.addColorStop(0, "hsl(" + hue + ",85%,65%)");
+        grad.addColorStop(1, "hsl(" + ((hue + 40) % 360) + ",80%,25%)");
+      } else {
+        grad.addColorStop(0, "#9dffb0");
+        grad.addColorStop(1, "#1d7a45");
+      }
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = b.decoy ? "#ff3b3b" : "#e8fff0";
+      ctx.stroke();
+    }
+  }
+
+  function hitBall(b) {
+    if (b.decoy) {
+      // 点错诱饵球：直接算失误，也画 MISS!
+      state.combo = 0;
+      state.miss++;
+      if (state.clicks.length) state.clicks[state.clicks.length - 1].miss = true;
+      state.ripples.push({ x: b.x, y: b.y, r0: b.r, birth: performance.now() });
+      return;
+    }
+    state.combo++;
+    var mult = Math.min(10, 1 + Math.floor(state.combo / 3)); // 每 3 连击 +1 倍率，封顶 ×10
+    var gain = Math.max(5, Math.round(30 * mult * (b.r / BASE_R)));
+    state.score += gain;
+    // 命中反馈：点击扩散
+    state.ripples.push({ x: b.x, y: b.y, r0: b.r, birth: performance.now() });
+    // 点中就换位置（点了就换）；缩球改温和（连点同球才慢慢小）
+    b.r = Math.max(MIN_R, b.r * rand(0.92, 0.98));
+    b.x = rand(b.r + 10, W - b.r - 10);
+    b.y = rand(b.r + 70, H - b.r - 10);
+    b.vx = Math.random() < 0.35 ? rand(-30, 30) : 0;
+    b.vy = Math.random() < 0.35 ? rand(-30, 30) : 0;
+  }
+
+  function missClick() {
+    state.combo = 0;
+    state.miss++;
+    // 刚才那个点击标成失误（画 MISS!）
+    if (state.clicks.length) state.clicks[state.clicks.length - 1].miss = true;
+    // 失误 = 球变大（ forgiving）：马上回长 50%，封顶初始大小；难度不陡增
+    for (var i = 0; i < state.balls.length; i++) {
+      var b = state.balls[i];
+      if (!b.decoy) b.r = Math.min(BASE_R, b.r * 1.5);
+    }
+  }
+
+  canvas.addEventListener("pointerdown", function (e) {
+    if (!state || state.over) return;
+    var x = e.clientX, y = e.clientY;
+    // 每次点击都留红点残影
+    state.clicks.push({ x: x, y: y, birth: performance.now(), miss: false });
+    var hit = false;
+    for (var i = state.balls.length - 1; i >= 0; i--) {
+      var b = state.balls[i];
+      if (b.decoy && !b.visible) continue;   // 隐形期间点它那=点空地=失误
+      var dx = x - b.x, dy = y - b.y;
+      if (dx * dx + dy * dy <= b.r * b.r * 1.1) {
+        hitBall(b);
+        hit = true;
+        break;
+      }
+    }
+    if (!hit) missClick();
+    hud.score.textContent = state.score;
+    hud.combo.textContent = state.combo;
+    hud.mult.textContent = Math.min(10, 1 + Math.floor(state.combo / 3));
+  });
+
+  startBtn.addEventListener("click", startRound);
+  // 调试钩子（读局内状态，不影响玩法）
+  window.__aim = { get state() { return state; } };
+})();
+</script>
+</body>
+</html>
